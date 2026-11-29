@@ -17,7 +17,7 @@ const ListingsMap = dynamic(() => import('../../components/ListingsMap'), {
 
 
 export default function PickupsPage() {
-  const { listings, bookListing } = useBina();
+  const { listings, bookListing, error } = useBina();
   const [maxDistance, setMaxDistance] = useState(10);
   const [selectedMaterial, setSelectedMaterial] = useState('Tous');
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -39,6 +39,7 @@ export default function PickupsPage() {
     <div className="max-w-7xl mx-auto px-6 py-8">
       <div className="mb-6">
         <h1 className="font-heading text-3xl text-forest font-bold">Trouver des collectes</h1>
+        {error && <div className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-xl text-sm font-bold mb-4">{error}</div>}
         <p className="text-earth text-sm">Grand Tunis (Tunis, Ariana, Ben Arous, Manouba)</p>
       </div>
 

@@ -1,7 +1,7 @@
 "use client";
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapContainer, Marker, TileLayer } from 'react-leaflet';
+import { useEffect, useRef } from 'react';
 import type { Listing } from '../context/BinaContext';
 import { REFERENCE_POINT } from '../lib/geo';
 
@@ -21,20 +21,44 @@ function pinIcon(item: Listing, selected: boolean) {
 }
 
 export default function ListingsMap({ listings, activeId, onSelect }: Props) {
-  return (
-    <MapContainer center={REFERENCE_POINT} zoom={11} scrollWheelZoom className="h-full w-full">
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      {listings.map((item) => (
-        <Marker
-          key={item.id}
-          position={[item.lat, item.lng]}
-          icon={pinIcon(item, item.id === activeId)}
-          eventHandlers={{ click: () => onSelect(item.id) }}
-        />
-      ))}
-    </MapContainer>
-  );
+  const containerRef = useRef<HTMLDivElement>(null);
+  const markersRef = useRef<L.LayerGroup | null>(null);
+  const onSelectRef = useRef(onSelect);
+
+  // Garde toujours la dernière version de onSelect, sans recréer la carte
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
+
+  // 1) Création de la carte à l'affichage, suppression propre quand la page est cachée
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const map = L.map(container, { scrollWheelZoom: true }).setView(REFERENCE_POINT, 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    markersRef.current = L.layerGroup().addTo(map);
+
+    return () => {
+      map.remove(); // libère complètement le conteneur
+      markersRef.current = null;
+    };
+  }, []);
+
+  // 2) Mise à jour des pastilles quand les annonces ou la sélection changent
+  useEffect(() => {
+    const layer = markersRef.current;
+    if (!layer) return;
+
+    layer.clearLayers();
+    for (const item of listings) {
+      L.marker([item.lat, item.lng], { icon: pinIcon(item, item.id === activeId) })
+        .on('click', () => onSelectRef.current(item.id))
+        .addTo(layer);
+    }
+  }, [listings, activeId]);
+
+  return <div ref={containerRef} className="h-full w-full" />;
 }

@@ -4,7 +4,7 @@ import { useBina } from '../../context/BinaContext';
 import StatusBadge from '../../components/StatusBadge';
 
 export default function DashboardPage() {
-  const { listings, bookListing, completeListing } = useBina();
+  const { listings, loading, error, bookListing, completeListing, cancelBooking, deleteListing } = useBina();
 
   // Compte les annonces ayant un statut donné
   const count = (status: string) => listings.filter((l) => l.status === status).length;
@@ -27,6 +27,8 @@ export default function DashboardPage() {
       <p className="text-earth mb-8">
         Vue de démonstration : suivez le cycle d’une annonce, de la publication à la collecte.
       </p>
+      {error && <div className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-xl text-sm font-bold mb-6">{error}</div>}
+      {loading && <p className="text-earth mb-6">Chargement des annonces…</p>}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
         {stats.map((s) => (
@@ -67,25 +69,34 @@ export default function DashboardPage() {
                   <td className="p-4">{item.slot}</td>
                   <td className="p-4"><StatusBadge status={item.status} /></td>
                   <td className="p-4">
-                    {item.status === 'En attente' && (
-                      <button
-                        type="button"
-                        onClick={() => bookListing(item.id)}
-                        className="px-4 py-1.5 border-2 border-forest text-forest font-bold rounded-full hover:bg-forest hover:text-sand transition"
-                      >
-                        Réserver
-                      </button>
-                    )}
-                    {item.status === 'Réservé' && (
-                      <button
-                        type="button"
-                        onClick={() => completeListing(item.id)}
-                        className="px-4 py-1.5 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition"
-                      >
-                        Marquer collecté
-                      </button>
-                    )}
-                  </td>
+                   <div className="flex flex-wrap gap-2">
+                     {item.status === 'En attente' && (
+                       <>
+                         <button type="button" onClick={() => bookListing(item.id)}
+                           className="px-4 py-1.5 border-2 border-forest text-forest font-bold rounded-full hover:bg-forest hover:text-sand transition">
+                           Réserver
+                         </button>
+                         <button type="button"
+                           onClick={() => { if (confirm('Supprimer cette annonce ?')) deleteListing(item.id); }}
+                           className="px-4 py-1.5 border-2 border-red-300 text-red-700 font-bold rounded-full hover:bg-red-50 transition">
+                           Supprimer
+                         </button>
+                       </>
+                     )}
+                     {item.status === 'Réservé' && (
+                       <>
+                         <button type="button" onClick={() => completeListing(item.id)}
+                           className="px-4 py-1.5 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition">
+                           Marquer collecté
+                         </button>
+                         <button type="button" onClick={() => cancelBooking(item.id)}
+                           className="px-4 py-1.5 border-2 border-earth text-earth font-bold rounded-full hover:bg-sand transition">
+                           Annuler la réservation
+                         </button>
+                       </>
+                      )}
+                   </div>
+                 </td>
                 </tr>
               ))}
             </tbody>

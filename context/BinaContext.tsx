@@ -1,85 +1,99 @@
 "use client";
-import React, { createContext, useContext, useState } from 'react';
-import { DISTRICT_CENTERS, REFERENCE_POINT, haversineKm, jitter } from '../lib/geo';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { REFERENCE_POINT, haversineKm } from '../lib/geo';
+import type { ListingDTO, NewListingInput } from '../lib/types';
 
-export interface Listing {
-  id: number;
-  material: string;
-  qty: string;
-  district: string;
-  distance: number; // km depuis le point de référence
-  gain: number;
-  slot: string;
-  owner: string;
-  phone: string;
-  status: 'En attente' | 'Réservé' | 'Collecté';
-  lat: number;
-  lng: number;
-}
-
-type NewListing = Omit<Listing, 'id' | 'distance' | 'status' | 'lat' | 'lng'>;
-type RawListing = Omit<Listing, 'distance'>;
+export type Listing = ListingDTO & { distance: number };
+export type { NewListingInput };
 
 interface BinaContextType {
   listings: Listing[];
-  addListing: (newListing: NewListing) => void;
-  bookListing: (id: number) => void;
-  completeListing: (id: number) => void;
+  loading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+  addListing: (input: NewListingInput) => Promise<void>;
+  bookListing: (id: number) => Promise<void>;
+  completeListing: (id: number) => Promise<void>;
+  cancelBooking: (id: number) => Promise<void>;
+  deleteListing: (id: number) => Promise<void>;
 }
 
-const distanceFromReference = (lat: number, lng: number) =>
-  Number(haversineKm(REFERENCE_POINT, [lat, lng]).toFixed(1));
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Erreur inconnue');
 
-// Positions approximatives, à l'intérieur de chaque gouvernorat (données de démonstration)
-const RAW_DATA: RawListing[] = [
-  { id: 1, material: 'Huile usagée', qty: '10 L', district: 'Ariana', gain: 15.0, slot: 'Mar, 17:00 - 19:00', owner: 'Café El Amen', phone: '+216 22 345 678', status: 'En attente', lat: 36.8702, lng: 10.1721 },
-  { id: 2, material: 'Plastique', qty: '5 kg', district: 'Tunis', gain: 4.0, slot: 'Mer, 14:00 - 16:00', owner: 'Sana M.', phone: '+216 55 987 654', status: 'En attente', lat: 36.8001, lng: 10.175 },
-  { id: 3, material: 'Verre', qty: '8 kg', district: 'Ben Arous', gain: 3.2, slot: 'Lun, 16:00 - 18:00', owner: 'Restaurant Le Golfe', phone: '+216 98 112 233', status: 'Réservé', lat: 36.748, lng: 10.2301 },
-  { id: 4, material: 'Carton', qty: '15 kg', district: 'Manouba', gain: 4.5, slot: 'Jeu, 09:00 - 11:00', owner: 'Supérette Nour', phone: '+216 20 445 566', status: 'Collecté', lat: 36.815, lng: 10.095 },
-];
+// Petit utilitaire : appelle l'API et transforme les erreurs en exceptions lisibles
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    cache: 'no-store',
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `Erreur serveur (${res.status})`);
+  return data as T;
+}
 
-const INITIAL_DATA: Listing[] = RAW_DATA.map((l) => ({
+const withDistance = (l: ListingDTO): Listing => ({
   ...l,
-  distance: distanceFromReference(l.lat, l.lng),
-}));
+  distance: Number(haversineKm(REFERENCE_POINT, [l.lat, l.lng]).toFixed(1)),
+});
 
 const BinaContext = createContext<BinaContextType | undefined>(undefined);
 
 export function BinaProvider({ children }: { children: React.ReactNode }) {
-  const [listings, setListings] = useState<Listing[]>(INITIAL_DATA);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const addListing = (item: NewListing) => {
-    const center = DISTRICT_CENTERS[item.district] ?? REFERENCE_POINT;
-    const [lat, lng] = jitter(center);
+  const refresh = useCallback(async () => {
+    try {
+      const data = await api<ListingDTO[]>('/api/listings');
+      setListings(data.map(withDistance));
+      setError(null);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    const created: Listing = {
-      ...item,
-      id: Date.now(),
-      distance: distanceFromReference(lat, lng),
-      status: 'En attente',
-      lat,
-      lng,
-    };
-    setListings((prev) => [created, ...prev]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // Publication : l'erreur remonte au formulaire pour être affichée
+  const addListing = async (input: NewListingInput) => {
+    await api('/api/listings', { method: 'POST', body: JSON.stringify(input) });
+    await refresh();
   };
 
-  const bookListing = (id: number) => {
-    setListings((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'Réservé' } : item))
-    );
+  // Actions : on recharge toujours la liste pour afficher l'état réel de la base
+  const runAction = async (request: () => Promise<unknown>) => {
+    let actionError: string | null = null;
+    try {
+      await request();
+    } catch (e) {
+      actionError = message(e);
+    }
+    await refresh();
+    if (actionError) setError(actionError);
   };
 
-  const completeListing = (id: number) => {
-    setListings((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'Collecté' } : item))
-    );
+  const patch = (id: number, action: 'book' | 'complete' | 'cancel') =>
+    runAction(() => api(`/api/listings/${id}`, { method: 'PATCH', body: JSON.stringify({ action }) }));
+
+  const value: BinaContextType = {
+    listings,
+    loading,
+    error,
+    refresh,
+    addListing,
+    bookListing: (id) => patch(id, 'book'),
+    completeListing: (id) => patch(id, 'complete'),
+    cancelBooking: (id) => patch(id, 'cancel'),
+    deleteListing: (id) => runAction(() => api(`/api/listings/${id}`, { method: 'DELETE' })),
   };
 
-  return (
-    <BinaContext.Provider value={{ listings, addListing, bookListing, completeListing }}>
-      {children}
-    </BinaContext.Provider>
-  );
+  return <BinaContext.Provider value={value}>{children}</BinaContext.Provider>;
 }
 
 export function useBina() {

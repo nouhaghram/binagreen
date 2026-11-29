@@ -20,6 +20,27 @@ export default function PublishPage() {
   const currentMat = MATERIAL_RATES[material];
   const estimatedGain = (quantity * currentMat.rate).toFixed(2);
 
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await addListing({ materialKey: material, quantity, district, address, day, time: slot, ownerName, ownerPhone });
+      setIsSubmitted(true);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'Erreur inconnue');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const canContinue =
+    (step === 1 && quantity >= currentMat.minQty) ||
+    (step === 2 && ownerName.trim().length >= 2 && ownerPhone.trim().length >= 8);
   if (isSubmitted) {
     return (
       <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-pale-leaf text-center shadow-sm">
@@ -107,6 +128,10 @@ export default function PublishPage() {
               onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
               className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-forest font-bold text-lg mb-6 outline-none focus:border-forest"
             />
+            <p className={`text-xs -mt-4 mb-6 ${quantity < currentMat.minQty ? 'text-red-600 font-bold' : 'text-earth'}`}>
+              Minimum : {currentMat.minQty} {currentMat.unit}
+            </p>
+
           </div>
         )}
 
@@ -136,10 +161,26 @@ export default function PublishPage() {
               onChange={(e) => setAddress(e.target.value)}
               className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-6 outline-none focus:border-forest"
             />
+            <label className="block text-sm font-bold text-earth mb-2">Votre nom ou nom du commerce</label>
+            <input
+              type="text"
+              value={ownerName}
+              onChange={(e) => setOwnerName(e.target.value)}
+              placeholder="Ex : Café El Amen"
+              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-4 outline-none focus:border-forest"
+           />
+            <label className="block text-sm font-bold text-earth mb-2">Téléphone (visible seulement après réservation)</label>
+            <input
+               type="tel"
+               value={ownerPhone}
+              onChange={(e) => setOwnerPhone(e.target.value)}
+               placeholder="+216 22 345 678"
+              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-6 outline-none focus:border-forest"
+           />
 
             <label className="block text-sm font-bold text-earth mb-2">Jour de collecte souhaité</label>
             <div className="grid grid-cols-4 gap-2 mb-4">
-              {['Lun', 'Mar', 'Mer', 'Jeu'].map((d) => (
+              {['Lun', 'Mar', 'Mer', 'Jeu','Ven','Sam'].map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -199,6 +240,12 @@ export default function PublishPage() {
           <span className="font-heading text-2xl text-forest font-bold">{estimatedGain} TND</span>
         </div>
 
+        {formError && (
+         <div className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-xl text-sm font-bold mb-4">
+          {formError}
+         </div>
+        )}
+
         {/* Boutons de navigation */}
         <div className="flex gap-3">
           {step > 1 && (
@@ -212,33 +259,24 @@ export default function PublishPage() {
           )}
 
           {step < 3 ? (
-            <button
-              type="button"
-              onClick={() => setStep(step + 1)}
-              className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm"
-            >
-              Continuer
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                addListing({
-                  material: currentMat.label,
-                  qty: `${quantity} ${currentMat.unit}`,
-                  district,
-                  gain: Number(estimatedGain),
-                  slot: `${day}, ${slot}`,
-                  owner: 'Mon Foyer (Vous)',
-                  phone: '+216 21 000 111',
-                });
-                setIsSubmitted(true);
-              }}
-              className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm"
-            >
-              Publier l&apos;annonce
-            </button>
-          )}
+           <button
+             type="button"
+             disabled={!canContinue}
+             onClick={() => setStep(step + 1)}
+             className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+           >
+             Continuer
+           </button>
+         ) : (
+           <button
+             type="button"
+             disabled={submitting}
+             onClick={handleSubmit}
+             className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40"
+          >
+             {submitting ? 'Publication…' : "Publier l'annonce"}
+           </button>
+         )}
         </div>
       </div>
     </div>
