@@ -2,12 +2,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useBina } from '../../context/BinaContext';
+import { useAuth } from '../../context/AuthContext';
 import { MATERIAL_RATES } from '../../lib/materials';
-
-
+import { DAYS, TIME_SLOTS } from '../../lib/types';
 
 export default function PublishPage() {
   const { addListing } = useBina();
+  const { user, loading: authLoading } = useAuth();
+
   const [step, setStep] = useState(1);
   const [material, setMaterial] = useState('Plastic');
   const [quantity, setQuantity] = useState(5);
@@ -16,20 +18,21 @@ export default function PublishPage() {
   const [day, setDay] = useState('Mar');
   const [slot, setSlot] = useState('17:00 - 19:00');
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const currentMat = MATERIAL_RATES[material];
   const estimatedGain = (quantity * currentMat.rate).toFixed(2);
 
-  const [ownerName, setOwnerName] = useState('');
-  const [ownerPhone, setOwnerPhone] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  // Étape 1 : quantité au moins égale au minimum. Étape 2 : rien d'obligatoire.
+  const canContinue = step === 2 || (step === 1 && quantity >= currentMat.minQty);
 
   const handleSubmit = async () => {
     setSubmitting(true);
     setFormError(null);
     try {
-      await addListing({ materialKey: material, quantity, district, address, day, time: slot, ownerName, ownerPhone });
+      // Le nom et le téléphone viennent du compte connecté, côté serveur
+      await addListing({ materialKey: material, quantity, district, address, day, time: slot });
       setIsSubmitted(true);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Erreur inconnue');
@@ -38,9 +41,29 @@ export default function PublishPage() {
     }
   };
 
-  const canContinue =
-    (step === 1 && quantity >= currentMat.minQty) ||
-    (step === 2 && ownerName.trim().length >= 2 && ownerPhone.trim().length >= 8);
+  // Ces retours doivent rester APRÈS tous les useState (règle des hooks de React)
+  if (authLoading) {
+    return <p className="text-center text-earth my-16">Chargement…</p>;
+  }
+
+  if (!user || user.role !== 'foyer') {
+    return (
+      <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-pale-leaf text-center shadow-sm">
+        <h1 className="font-heading text-2xl text-forest font-bold mb-3">Publier une annonce</h1>
+        <p className="text-earth mb-6">
+          {user
+            ? 'Votre compte est un compte Collecteur : seuls les comptes Foyer / Commerce peuvent publier.'
+            : 'Connectez-vous avec un compte Foyer / Commerce pour publier une annonce.'}
+        </p>
+        {!user && (
+          <Link href="/login" className="px-6 py-3 bg-forest text-sand font-bold rounded-full hover:bg-leaf transition">
+            Se connecter
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   if (isSubmitted) {
     return (
       <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-pale-leaf text-center shadow-sm">
@@ -126,12 +149,11 @@ export default function PublishPage() {
               max="500"
               value={quantity}
               onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-forest font-bold text-lg mb-6 outline-none focus:border-forest"
+              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-forest font-bold text-lg mb-2 outline-none focus:border-forest"
             />
-            <p className={`text-xs -mt-4 mb-6 ${quantity < currentMat.minQty ? 'text-red-600 font-bold' : 'text-earth'}`}>
+            <p className={`text-xs mb-6 ${quantity < currentMat.minQty ? 'text-red-600 font-bold' : 'text-earth'}`}>
               Minimum : {currentMat.minQty} {currentMat.unit}
             </p>
-
           </div>
         )}
 
@@ -159,28 +181,15 @@ export default function PublishPage() {
               placeholder="Ex: Ennasr 2, Avenue Hédi Nouira..."
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-6 outline-none focus:border-forest"
+              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-1 outline-none focus:border-forest"
             />
-            <label className="block text-sm font-bold text-earth mb-2">Votre nom ou nom du commerce</label>
-            <input
-              type="text"
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              placeholder="Ex : Café El Amen"
-              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-4 outline-none focus:border-forest"
-           />
-            <label className="block text-sm font-bold text-earth mb-2">Téléphone (visible seulement après réservation)</label>
-            <input
-               type="tel"
-               value={ownerPhone}
-              onChange={(e) => setOwnerPhone(e.target.value)}
-               placeholder="+216 22 345 678"
-              className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-ink mb-6 outline-none focus:border-forest"
-           />
+            <p className="text-xs text-earth mb-6">
+              Visible seulement par le collecteur qui réserve votre lot.
+            </p>
 
             <label className="block text-sm font-bold text-earth mb-2">Jour de collecte souhaité</label>
-            <div className="grid grid-cols-4 gap-2 mb-4">
-              {['Lun', 'Mar', 'Mer', 'Jeu','Ven','Sam'].map((d) => (
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-4">
+              {DAYS.map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -200,9 +209,9 @@ export default function PublishPage() {
               onChange={(e) => setSlot(e.target.value)}
               className="w-full p-3 border-2 border-pale-leaf rounded-xl bg-sand text-forest font-bold mb-6 outline-none focus:border-forest"
             >
-              <option value="09:00 - 11:00">09:00 - 11:00</option>
-              <option value="14:00 - 16:00">14:00 - 16:00</option>
-              <option value="17:00 - 19:00">17:00 - 19:00</option>
+              {TIME_SLOTS.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
             </select>
           </div>
         )}
@@ -226,9 +235,13 @@ export default function PublishPage() {
                 <span className="text-earth">Lieu :</span>
                 <span className="font-bold text-forest">{district} {address && `(${address})`}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between border-b border-pale-leaf pb-2">
                 <span className="text-earth">Créneau :</span>
                 <span className="font-bold text-forest">{day}, {slot}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-earth">Contact :</span>
+                <span className="font-bold text-forest">{user.name} · {user.phone}</span>
               </div>
             </div>
           </div>
@@ -241,9 +254,9 @@ export default function PublishPage() {
         </div>
 
         {formError && (
-         <div className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-xl text-sm font-bold mb-4">
-          {formError}
-         </div>
+          <div className="bg-red-50 text-red-700 border border-red-200 p-3 rounded-xl text-sm font-bold mb-4">
+            {formError}
+          </div>
         )}
 
         {/* Boutons de navigation */}
@@ -259,24 +272,24 @@ export default function PublishPage() {
           )}
 
           {step < 3 ? (
-           <button
-             type="button"
-             disabled={!canContinue}
-             onClick={() => setStep(step + 1)}
-             className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
-           >
-             Continuer
-           </button>
-         ) : (
-           <button
-             type="button"
-             disabled={submitting}
-             onClick={handleSubmit}
-             className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40"
-          >
-             {submitting ? 'Publication…' : "Publier l'annonce"}
-           </button>
-         )}
+            <button
+              type="button"
+              disabled={!canContinue}
+              onClick={() => setStep(step + 1)}
+              className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Continuer
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSubmit}
+              className="flex-1 py-3 bg-yellow text-ink font-bold rounded-full hover:opacity-90 transition shadow-sm disabled:opacity-40"
+            >
+              {submitting ? 'Publication…' : "Publier l'annonce"}
+            </button>
+          )}
         </div>
       </div>
     </div>

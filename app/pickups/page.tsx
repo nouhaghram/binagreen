@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { useBina } from '../../context/BinaContext';
 import { MATERIAL_RATES } from '../../lib/materials';
 import dynamic from 'next/dynamic';
-
+import Link from 'next/link';
+import { useAuth } from '../../context/AuthContext';
 // La carte est chargée seulement dans le navigateur (Leaflet a besoin de "window")
 const ListingsMap = dynamic(() => import('../../components/ListingsMap'), {
   ssr: false,
@@ -15,9 +16,30 @@ const ListingsMap = dynamic(() => import('../../components/ListingsMap'), {
 });
 // Données simulées (Mock API) pour le Grand Tunis
 
-
+function BookAction({ canBook, loggedIn, onBook, label }: {
+  canBook: boolean; loggedIn: boolean; onBook: () => void; label: string;
+}) {
+  if (canBook) {
+    return (
+      <button
+        onClick={(e) => { e.stopPropagation(); onBook(); }}
+        className="px-4 py-1.5 bg-yellow text-ink text-xs font-bold rounded-full hover:opacity-90"
+      >
+        {label}
+      </button>
+    );
+  }
+  if (loggedIn) return <span className="text-xs text-earth">Réservation : collecteurs uniquement</span>;
+  return (
+    <Link href="/login" onClick={(e) => e.stopPropagation()} className="text-xs font-bold text-forest underline">
+      Connexion pour réserver
+    </Link>
+  );
+}
 export default function PickupsPage() {
   const { listings, bookListing, error } = useBina();
+  const { user } = useAuth();
+  const canBook = user?.role === 'collecteur';
   const [maxDistance, setMaxDistance] = useState(10);
   const [selectedMaterial, setSelectedMaterial] = useState('Tous');
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -27,10 +49,10 @@ export default function PickupsPage() {
 
   // Filtrage dynamique des annonces
   const filteredListings = listings.filter((item) => {
-   const notCollected = item.status !== 'Collecté';
+   const visible = item.status === 'En attente' || (item.status === 'Réservé' && item.bookedByMe);
    const matchDist = item.distance <= maxDistance;
    const matchMat = selectedMaterial === 'Tous' || item.material === selectedMaterial;
-   return notCollected && matchDist && matchMat;
+   return visible && matchDist && matchMat;
   });
 
   
@@ -116,12 +138,8 @@ export default function PickupsPage() {
       ) : (
         <div className="flex justify-between items-center mt-3">
           <span className="text-xs text-earth">🔒 Numéro débloqué après réservation</span>
-          <button
-            onClick={() => bookListing(activeListing.id)}
-            className="px-4 py-1.5 bg-yellow text-ink text-xs font-bold rounded-full hover:opacity-90"
-          >
-            Réserver ({activeListing.gain} TND)
-          </button>
+          <BookAction canBook={canBook} loggedIn={!!user}
+            onBook={() => bookListing(activeListing.id)} label={`Réserver (${activeListing.gain} TND)`} />
         </div>
       )}
     </div>
@@ -165,12 +183,8 @@ export default function PickupsPage() {
                     {isBooked ? (
                       <span className="text-xs font-bold text-leaf">✓ Réservé ({item.phone})</span>
                     ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); bookListing(item.id); setActiveId(item.id); }}
-                        className="px-4 py-1.5 border-2 border-forest text-forest text-xs font-bold rounded-full hover:bg-forest hover:text-sand transition"
-                      >
-                        Réserver
-                      </button>
+                      <BookAction canBook={canBook} loggedIn={!!user}
+                       onBook={() => { bookListing(item.id); setActiveId(item.id); }} label="Réserver" />
                     )}
                   </div>
                 </div>

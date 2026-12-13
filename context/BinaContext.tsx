@@ -2,6 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { REFERENCE_POINT, haversineKm } from '../lib/geo';
 import type { ListingDTO, NewListingInput } from '../lib/types';
+import { useAuth } from './AuthContext';
 
 export type Listing = ListingDTO & { distance: number };
 export type { NewListingInput };
@@ -55,10 +56,10 @@ export function BinaProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
   }, []);
-
+  const { user } = useAuth();
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, user?.id]);
 
   // Publication : l'erreur remonte au formulaire pour être affichée
   const addListing = async (input: NewListingInput) => {

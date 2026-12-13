@@ -1,25 +1,37 @@
 export type ListingStatus = 'En attente' | 'Réservé' | 'Collecté';
+export type Role = 'foyer' | 'collecteur';
+
+// Utilisateur tel qu'il est envoyé au navigateur (sans mot de passe)
+export interface PublicUser {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  role: Role;
+}
 
 // Ce que l'API renvoie au navigateur
 export interface ListingDTO {
   id: number;
   materialKey: string;
-  material: string;   // libellé : 'Plastique'
+  material: string;
   quantity: number;
-  qty: string;        // '5 kg'
+  qty: string;
   district: string;
   address: string;
   gain: number;
-  slot: string;       // 'Mar, 17:00 - 19:00'
+  slot: string;
   owner: string;
   phone: string;
   status: ListingStatus;
   lat: number;
   lng: number;
   createdAt: string;
+  isMine: boolean;      // je suis le propriétaire
+  bookedByMe: boolean;  // je suis le collecteur qui a réservé
 }
 
-// Ce que le formulaire envoie à l'API
+// Ce que le formulaire envoie (le propriétaire = l'utilisateur connecté)
 export interface NewListingInput {
   materialKey: string;
   quantity: number;
@@ -27,8 +39,6 @@ export interface NewListingInput {
   address: string;
   day: string;
   time: string;
-  ownerName: string;
-  ownerPhone: string;
 }
 
 export const DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];

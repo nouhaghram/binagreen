@@ -2,7 +2,12 @@ import { MATERIAL_RATES } from './materials';
 import { DISTRICT_CENTERS } from './geo';
 import { DAYS, TIME_SLOTS, type ListingDTO, type ListingStatus, type NewListingInput } from './types';
 
-// Forme d'une ligne de la table listings (NUMERIC arrive en texte avec pg)
+// Requête de base : chaque annonce avec le nom et le téléphone de son propriétaire
+export const LISTING_SELECT = `
+  SELECT l.*, u.name AS owner_name, u.phone AS owner_phone
+    FROM listings l
+    JOIN users u ON u.id = l.owner_id`;
+
 export interface ListingRow {
   id: number;
   material_key: string;
@@ -16,16 +21,21 @@ export interface ListingRow {
   lng: number;
   slot_day: string;
   slot_time: string;
-  owner_name: string;
-  owner_phone: string;
   status: ListingStatus;
   created_at: Date;
+  owner_id: number;
+  collector_id: number | null;
+  owner_name: string;
+  owner_phone: string;
 }
 
-export function rowToListing(row: ListingRow): ListingDTO {
-  // Confidentialité : nom, téléphone et adresse cachés tant que le lot n'est pas réservé
-  const visible = row.status !== 'En attente';
+// viewerId = l'utilisateur connecté qui regarde (ou null)
+export function rowToListing(row: ListingRow, viewerId: number | null): ListingDTO {
+  const isMine = viewerId !== null && row.owner_id === viewerId;
+  const bookedByMe = viewerId !== null && row.collector_id === viewerId;
+  const canSeeContact = isMine || bookedByMe; // seuls le propriétaire et SON collecteur
   const quantity = Number(row.quantity);
+
   return {
     id: row.id,
     materialKey: row.material_key,
@@ -33,22 +43,23 @@ export function rowToListing(row: ListingRow): ListingDTO {
     quantity,
     qty: `${quantity} ${row.unit}`,
     district: row.district,
-    address: visible ? row.address : '',
+    address: canSeeContact ? row.address : '',
     gain: Number(row.gain),
     slot: `${row.slot_day}, ${row.slot_time}`,
-    owner: visible ? row.owner_name : 'Particulier (masqué)',
-    phone: visible ? row.owner_phone : '',
+    owner: canSeeContact ? row.owner_name : 'Particulier (masqué)',
+    phone: canSeeContact ? row.owner_phone : '',
     status: row.status,
     lat: row.lat,
     lng: row.lng,
     createdAt: row.created_at.toISOString(),
+    isMine,
+    bookedByMe,
   };
 }
 
 type Validation = { ok: true; value: NewListingInput } | { ok: false; error: string };
 const fail = (error: string): Validation => ({ ok: false, error });
 
-// Ne jamais faire confiance au navigateur : on revérifie tout ici
 export function validateNewListing(body: unknown): Validation {
   if (typeof body !== 'object' || body === null) return fail('Requête invalide.');
   const b = body as Record<string, unknown>;
@@ -69,13 +80,7 @@ export function validateNewListing(body: unknown): Validation {
   const time = String(b.time ?? '');
   if (!DAYS.includes(day) || !TIME_SLOTS.includes(time)) return fail('Créneau invalide.');
 
-  const ownerName = String(b.ownerName ?? '').trim();
-  if (ownerName.length < 2 || ownerName.length > 80) return fail('Nom invalide (2 à 80 caractères).');
-
-  const ownerPhone = String(b.ownerPhone ?? '').replace(/\s/g, '');
-  if (!/^(\+216)?\d{8}$/.test(ownerPhone)) return fail('Téléphone invalide (ex : +216 22 345 678).');
-
   const address = String(b.address ?? '').trim().slice(0, 200);
 
-  return { ok: true, value: { materialKey, quantity, district, address, day, time, ownerName, ownerPhone } };
+  return { ok: true, value: { materialKey, quantity, district, address, day, time } };
 }
